@@ -1,0 +1,3065 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="수업·모임·브레인스토밍을 위한 실시간 칠판 아이디어 담벼락 보드" />
+  <meta name="theme-color" content="#1e382b" />
+  <title>칠판 담벼락 | 아이디어 보드</title>
+
+  <!-- 한글 손글씨 제목 폰트 & 가독성 본문 폰트 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Gaegu:wght@400;700&family=Gowun+Dodum&family=Noto+Sans+KR:wght@400;500;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Supabase JS SDK (CDN) - 키가 비어 있으면 자동으로 로컬 데모 모드로 동작합니다 -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- QR 코드 생성 라이브러리 (브라우저 안에서 직접 생성하므로 외부로 주소가 전송되지 않습니다) -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+
+  <style>
+    /* =====================================================
+       1. 디자인 토큰 (칠판 테마)
+    ===================================================== */
+    :root {
+      /* 칠판 배경 */
+      --board-bg: #1e382b;
+      --board-bg-deep: #152a20;
+      --board-bg-glow: #2a4d3c;
+
+      /* 원목 프레임 */
+      --wood-light: #a67449;
+      --wood-mid: #7d5230;
+      --wood-dark: #4f3119;
+
+      /* 분필 텍스트 & 라인 */
+      --chalk: #f4f6f0;
+      --chalk-muted: rgba(244, 246, 240, 0.72);
+      --chalk-faint: rgba(244, 246, 240, 0.16);
+      --chalk-line: rgba(244, 246, 240, 0.28);
+
+      /* 강조색 */
+      --accent-yellow: #ffe27a;
+      --accent-mint: #9de8c4;
+      --accent-pink: #ffb6c1;
+      --accent-sky: #a5d8ff;
+      --heart: #e84c5c;
+      --heart-soft: #ffe3e6;
+      --danger: #e05252;
+
+      /* 카드 파스텔 팔레트 */
+      --card-ivory: #fffdf4;
+      --card-yellow: #fef1a8;
+      --card-mint: #d8f5e3;
+      --card-sky: #d9eeff;
+      --card-pink: #ffe1e8;
+      --card-ink: #24302a;
+      --card-ink-muted: #55635c;
+
+      /* 폰트 */
+      --font-chalk: "Gaegu", "Gowun Dodum", "Noto Sans KR", sans-serif;
+      --font-body: "Gowun Dodum", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+
+      /* 그림자 / 라운드 */
+      --shadow-card: 0 5px 14px rgba(8, 20, 14, 0.28);
+      --shadow-card-hover: 0 10px 24px rgba(8, 20, 14, 0.38);
+      --radius-sm: 8px;
+      --radius-md: 14px;
+      --radius-lg: 18px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+    }
+
+    body {
+      font-family: var(--font-body);
+      color: var(--chalk);
+      background-color: var(--board-bg-deep);
+      /* 칠판 분필 가루 질감 + 은은한 조명 */
+      background-image:
+        radial-gradient(ellipse 80% 55% at 50% 10%, rgba(255, 255, 255, 0.055), transparent 70%),
+        radial-gradient(circle at 18% 72%, rgba(255, 255, 255, 0.03), transparent 45%),
+        radial-gradient(circle at 82% 40%, rgba(255, 255, 255, 0.035), transparent 48%),
+        linear-gradient(180deg, var(--board-bg) 0%, var(--board-bg-deep) 100%);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      /* 상하좌우 원목 액자 테두리 */
+      border: 10px solid var(--wood-mid);
+      box-shadow:
+        inset 0 0 0 2px var(--wood-dark),
+        inset 0 8px 30px rgba(0, 0, 0, 0.35),
+        inset 0 0 100px rgba(0, 0, 0, 0.2);
+      position: relative;
+    }
+
+    /* 미세한 분필 먼지 결 오버레이 */
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 10px;
+      pointer-events: none;
+      opacity: 0.22;
+      z-index: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.28'/%3E%3C/svg%3E");
+    }
+
+    button, input, textarea, select {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    /* 스크롤바 스타일 */
+    ::-webkit-scrollbar {
+      width: 9px;
+      height: 9px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(0, 0, 0, 0.14);
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(244, 246, 240, 0.28);
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(244, 246, 240, 0.45);
+    }
+
+    /* =====================================================
+       2. 상단 칠판 헤더 & 툴바
+    ===================================================== */
+    .board-header {
+      position: relative;
+      z-index: 10;
+      padding: 14px 20px 12px;
+      border-bottom: 1.5px dashed var(--chalk-line);
+      background: rgba(15, 32, 24, 0.42);
+      backdrop-filter: blur(4px);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      flex: 1 1 280px;
+    }
+
+    .board-title-wrap {
+      min-width: 0;
+    }
+
+    .board-title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .board-title {
+      margin: 0;
+      font-family: var(--font-chalk);
+      font-size: clamp(1.7rem, 3vw, 2.2rem);
+      font-weight: 700;
+      line-height: 1.05;
+      color: var(--chalk);
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+      letter-spacing: 0.01em;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      transition: border-color 0.15s ease;
+    }
+
+    .board-title:hover {
+      border-bottom-color: rgba(255, 226, 122, 0.65);
+    }
+
+    .board-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 4px;
+      font-size: 0.84rem;
+      color: var(--chalk-muted);
+      flex-wrap: wrap;
+    }
+
+    .board-code-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      border: 1px dashed rgba(244, 246, 240, 0.36);
+      background: rgba(255, 255, 255, 0.07);
+      font-size: 0.78rem;
+      color: var(--accent-yellow);
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 500;
+      border: 1px solid rgba(244, 246, 240, 0.28);
+      background: rgba(0, 0, 0, 0.22);
+      color: var(--chalk);
+      transition: background 0.15s ease, transform 0.15s ease;
+    }
+
+    .status-pill:hover {
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #ffd166;
+      box-shadow: 0 0 8px rgba(255, 209, 102, 0.7);
+    }
+
+    .status-pill.live .status-dot {
+      background: #52e59f;
+      box-shadow: 0 0 8px rgba(82, 229, 159, 0.85);
+    }
+
+    .status-pill.error .status-dot {
+      background: #ff6b6b;
+      box-shadow: 0 0 8px rgba(255, 107, 107, 0.8);
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: var(--radius-sm);
+      border: 1.5px solid rgba(244, 246, 240, 0.3);
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--chalk);
+      font-size: 0.86rem;
+      font-weight: 500;
+      white-space: nowrap;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .btn:hover {
+      background: rgba(255, 255, 255, 0.16);
+      border-color: rgba(244, 246, 240, 0.58);
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn-chalk-primary {
+      background: var(--accent-yellow);
+      color: #213027;
+      border-color: #f3d263;
+      font-weight: 700;
+    }
+
+    .btn-chalk-primary:hover {
+      background: #ffeb99;
+      border-color: #ffe27a;
+    }
+
+    .btn-chalk-mint {
+      background: rgba(157, 232, 196, 0.22);
+      color: #e4fff1;
+      border-color: rgba(157, 232, 196, 0.65);
+      font-weight: 700;
+    }
+
+    .btn-chalk-mint:hover {
+      background: rgba(157, 232, 196, 0.34);
+      border-color: var(--accent-mint);
+    }
+
+    .btn-danger {
+      background: rgba(224, 82, 82, 0.18);
+      border-color: rgba(255, 140, 140, 0.55);
+      color: #ffd6d6;
+    }
+
+    .btn-danger:hover {
+      background: rgba(224, 82, 82, 0.34);
+    }
+
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 0.8rem;
+    }
+
+    .sort-group {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px;
+      border-radius: var(--radius-sm);
+      background: rgba(0, 0, 0, 0.24);
+      border: 1px solid rgba(244, 246, 240, 0.22);
+    }
+
+    .sort-btn {
+      padding: 4px 9px;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--chalk-muted);
+      font-size: 0.8rem;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .sort-btn.active {
+      background: rgba(244, 246, 240, 0.2);
+      color: var(--chalk);
+      font-weight: 700;
+    }
+
+    .nickname-chip {
+      max-width: 145px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* 데모 안내 얇은 배너 */
+    .demo-banner {
+      position: relative;
+      z-index: 9;
+      padding: 6px 20px;
+      background: rgba(255, 226, 122, 0.14);
+      border-bottom: 1px dashed rgba(255, 226, 122, 0.38);
+      color: #fff2be;
+      font-size: 0.82rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .demo-banner.hidden {
+      display: none;
+    }
+
+    .demo-banner-link {
+      background: none;
+      border: none;
+      color: var(--accent-yellow);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      padding: 0;
+    }
+
+    /* 모바일 학생용 섹션 바로가기 바 */
+    .mobile-section-nav {
+      display: none;
+      position: relative;
+      z-index: 9;
+      padding: 8px 12px;
+      gap: 8px;
+      overflow-x: auto;
+      white-space: nowrap;
+      border-bottom: 1px dashed rgba(244, 246, 240, 0.22);
+      background: rgba(12, 28, 20, 0.42);
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .mobile-section-nav::-webkit-scrollbar {
+      height: 0;
+    }
+
+    .mobile-sec-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1.5px solid rgba(244, 246, 240, 0.28);
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--chalk);
+      font-size: 0.84rem;
+      font-weight: 500;
+      flex-shrink: 0;
+    }
+
+    .mobile-sec-pill.active {
+      background: var(--accent-yellow);
+      border-color: #f3d263;
+      color: #213027;
+      font-weight: 700;
+    }
+
+    .mobile-sec-pill span.pill-count {
+      font-size: 0.74rem;
+      opacity: 0.78;
+    }
+
+    /* QR 코드 공유 모달 */
+    .qr-panel {
+      max-width: 480px;
+      text-align: center;
+      transition: max-width 0.2s ease;
+    }
+
+    .qr-panel.zoomed {
+      max-width: 680px;
+    }
+
+    .qr-card-frame {
+      margin: 4px auto 14px;
+      padding: 20px 18px 16px;
+      border-radius: 16px;
+      background: #ffffff;
+      color: #1e382b;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+      border: 3px solid #d7e5dc;
+      max-width: 100%;
+    }
+
+    .qr-card-board-title {
+      font-family: var(--font-chalk);
+      font-size: 1.55rem;
+      font-weight: 700;
+      color: #1e382b;
+      line-height: 1.15;
+    }
+
+    .qr-canvas {
+      display: block;
+      width: 240px;
+      height: 240px;
+      max-width: 68vw;
+      max-height: 68vw;
+      image-rendering: pixelated;
+    }
+
+    .qr-panel.zoomed .qr-canvas {
+      width: 360px;
+      height: 360px;
+      max-width: 76vw;
+      max-height: 76vw;
+    }
+
+    .qr-card-guide {
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: #2f5240;
+    }
+
+    .qr-card-url-text {
+      font-size: 0.76rem;
+      color: #55685e;
+      word-break: break-all;
+      max-width: 340px;
+    }
+
+    .qr-fallback {
+      padding: 24px 14px;
+      font-size: 0.88rem;
+      color: #9b2c2c;
+    }
+
+    .qr-warn {
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: rgba(255, 214, 102, 0.16);
+      border: 1px dashed rgba(255, 214, 102, 0.55);
+      color: #fff2be;
+      font-size: 0.8rem;
+      line-height: 1.48;
+      margin-bottom: 10px;
+    }
+
+    .qr-warn.hidden {
+      display: none;
+    }
+
+    .qr-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    /* =====================================================
+       3. 메인 칠판 보드 (칸막이형 섹션)
+    ===================================================== */
+    .board-viewport {
+      position: relative;
+      z-index: 1;
+      flex: 1;
+      min-height: 0;
+      overflow-x: auto;
+      overflow-y: hidden;
+      padding: 18px 20px 38px;
+      display: flex;
+      align-items: flex-start;
+      gap: 18px;
+    }
+
+    .section-column {
+      flex: 0 0 320px;
+      max-width: 320px;
+      max-height: 100%;
+      display: flex;
+      flex-direction: column;
+      border-radius: var(--radius-lg);
+      background: rgba(12, 28, 20, 0.34);
+      border: 2px dashed rgba(244, 246, 240, 0.28);
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18);
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .section-column.drag-over {
+      border-color: var(--accent-yellow);
+      background: rgba(255, 226, 122, 0.08);
+    }
+
+    .section-header {
+      padding: 13px 14px 10px;
+      border-bottom: 1.5px dashed rgba(244, 246, 240, 0.22);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .section-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .section-title {
+      margin: 0;
+      font-family: var(--font-chalk);
+      font-size: 1.48rem;
+      font-weight: 700;
+      line-height: 1.1;
+      color: var(--chalk);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .section-title:hover {
+      color: var(--accent-yellow);
+    }
+
+    .section-count {
+      flex-shrink: 0;
+      min-width: 22px;
+      height: 22px;
+      padding: 0 6px;
+      border-radius: 999px;
+      background: rgba(244, 246, 240, 0.16);
+      color: var(--chalk);
+      font-size: 0.76rem;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .section-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .icon-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--chalk-muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.95rem;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .icon-btn:hover {
+      background: rgba(255, 255, 255, 0.14);
+      color: var(--chalk);
+    }
+
+    .section-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .section-empty {
+      padding: 24px 12px;
+      text-align: center;
+      color: rgba(244, 246, 240, 0.48);
+      font-size: 0.88rem;
+      border: 1px dashed rgba(244, 246, 240, 0.18);
+      border-radius: var(--radius-md);
+      user-select: none;
+    }
+
+    .section-footer {
+      padding: 10px 12px 12px;
+      border-top: 1px dashed rgba(244, 246, 240, 0.16);
+    }
+
+    .add-card-btn {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      border: 1.5px dashed rgba(244, 246, 240, 0.38);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--chalk);
+      font-size: 0.9rem;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .add-card-btn:hover {
+      background: rgba(255, 226, 122, 0.16);
+      border-color: var(--accent-yellow);
+      color: #fff6cf;
+    }
+
+    /* 새 섹션 추가 컬럼 */
+    .add-section-column {
+      flex: 0 0 260px;
+      min-height: 112px;
+      border-radius: var(--radius-lg);
+      border: 2px dashed rgba(244, 246, 240, 0.32);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--chalk-muted);
+      font-family: var(--font-chalk);
+      font-size: 1.45rem;
+      font-weight: 700;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 20px;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .add-section-column:hover {
+      background: rgba(255, 226, 122, 0.1);
+      border-color: var(--accent-yellow);
+      color: var(--accent-yellow);
+    }
+
+    .add-section-sub {
+      font-family: var(--font-body);
+      font-size: 0.8rem;
+      font-weight: 400;
+      opacity: 0.82;
+    }
+
+    /* =====================================================
+       4. 카드 스타일 (포스트잇 & 분필 카드)
+    ===================================================== */
+    .idea-card {
+      position: relative;
+      border-radius: 12px;
+      padding: 16px 14px 11px;
+      color: var(--card-ink);
+      background: var(--card-ivory);
+      box-shadow: var(--shadow-card);
+      cursor: grab;
+      transition: transform 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease;
+      word-break: break-word;
+    }
+
+    /* 상단 마스킹 테이프 장식 */
+    .idea-card::before {
+      content: "";
+      position: absolute;
+      top: -6px;
+      left: 50%;
+      transform: translateX(-50%) rotate(-1.5deg);
+      width: 54px;
+      height: 13px;
+      background: rgba(255, 255, 255, 0.56);
+      border: 1px solid rgba(0, 0, 0, 0.06);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+      border-radius: 2px;
+      pointer-events: none;
+    }
+
+    .idea-card:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-card-hover);
+    }
+
+    .idea-card:active {
+      cursor: grabbing;
+    }
+
+    .idea-card.dragging {
+      opacity: 0.45;
+      transform: scale(0.98);
+    }
+
+    .idea-card.drop-before {
+      box-shadow: 0 -4px 0 0 var(--accent-yellow), var(--shadow-card);
+    }
+
+    .idea-card[data-color="ivory"] { background: var(--card-ivory); }
+    .idea-card[data-color="yellow"] { background: var(--card-yellow); }
+    .idea-card[data-color="mint"] { background: var(--card-mint); }
+    .idea-card[data-color="sky"] { background: var(--card-sky); }
+    .idea-card[data-color="pink"] { background: var(--card-pink); }
+
+    /* 칠판 직접 필기 느낌의 반투명 분필 카드 */
+    .idea-card[data-color="chalk"] {
+      background: rgba(255, 255, 255, 0.085);
+      color: var(--chalk);
+      border: 1.5px solid rgba(244, 246, 240, 0.55);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+    }
+    .idea-card[data-color="chalk"]::before {
+      background: rgba(255, 226, 122, 0.35);
+      border-color: rgba(255, 255, 255, 0.25);
+    }
+    .idea-card[data-color="chalk"] .card-meta,
+    .idea-card[data-color="chalk"] .card-action-btn {
+      color: rgba(244, 246, 240, 0.78);
+    }
+    .idea-card[data-color="chalk"] .card-action-btn:hover {
+      background: rgba(255, 255, 255, 0.16);
+      color: var(--chalk);
+    }
+    .idea-card[data-color="chalk"] .card-footer {
+      border-top-color: rgba(244, 246, 240, 0.2);
+    }
+    .idea-card[data-color="chalk"] .like-btn {
+      border-color: rgba(244, 246, 240, 0.34);
+      color: var(--chalk);
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .idea-card[data-color="chalk"] .like-btn.liked {
+      background: rgba(232, 76, 92, 0.28);
+      border-color: #ff8e99;
+      color: #ffd6da;
+    }
+
+    .card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+
+    .card-meta {
+      font-size: 0.77rem;
+      color: var(--card-ink-muted);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .card-author {
+      font-weight: 700;
+    }
+
+    .card-own-badge {
+      font-size: 0.68rem;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(30, 56, 43, 0.12);
+      font-weight: 700;
+    }
+
+    .idea-card[data-color="chalk"] .card-own-badge {
+      background: rgba(255, 226, 122, 0.22);
+      color: var(--accent-yellow);
+    }
+
+    .card-tools {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      opacity: 0.72;
+      transition: opacity 0.15s ease;
+      flex-shrink: 0;
+    }
+
+    .idea-card:hover .card-tools {
+      opacity: 1;
+    }
+
+    .card-action-btn {
+      width: 24px;
+      height: 24px;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--card-ink-muted);
+      font-size: 0.82rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .card-action-btn:hover {
+      background: rgba(0, 0, 0, 0.08);
+      color: var(--card-ink);
+    }
+
+    .card-title {
+      margin: 0 0 5px;
+      font-size: 1rem;
+      font-weight: 700;
+      line-height: 1.35;
+    }
+
+    .card-content {
+      margin: 0;
+      font-size: 0.91rem;
+      line-height: 1.52;
+      white-space: pre-wrap;
+    }
+
+    .card-image-wrap {
+      margin-top: 9px;
+      border-radius: 8px;
+      overflow: hidden;
+      background: rgba(0, 0, 0, 0.08);
+      border: 1px solid rgba(0, 0, 0, 0.08);
+      cursor: zoom-in;
+    }
+
+    .card-image {
+      display: block;
+      width: 100%;
+      max-height: 210px;
+      object-fit: cover;
+      transition: transform 0.2s ease;
+    }
+
+    .card-image-wrap:hover .card-image {
+      transform: scale(1.02);
+    }
+
+    .card-footer {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px dashed rgba(0, 0, 0, 0.14);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .like-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(0, 0, 0, 0.16);
+      background: rgba(255, 255, 255, 0.55);
+      color: var(--card-ink);
+      font-size: 0.82rem;
+      font-weight: 700;
+      transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .like-btn:hover {
+      transform: scale(1.04);
+      border-color: rgba(232, 76, 92, 0.5);
+    }
+
+    .like-btn.liked {
+      background: var(--heart-soft);
+      border-color: var(--heart);
+      color: #b82436;
+    }
+
+    .like-heart {
+      font-size: 0.92rem;
+      line-height: 1;
+    }
+
+    .card-move-select {
+      max-width: 120px;
+      font-size: 0.74rem;
+      padding: 3px 6px;
+      border-radius: 6px;
+      border: 1px solid rgba(0, 0, 0, 0.18);
+      background: rgba(255, 255, 255, 0.65);
+      color: var(--card-ink);
+    }
+
+    .idea-card[data-color="chalk"] .card-move-select {
+      background: rgba(20, 38, 29, 0.85);
+      color: var(--chalk);
+      border-color: rgba(244, 246, 240, 0.35);
+    }
+
+    /* =====================================================
+       5. 하단 분필 받침대 (Chalk Tray 장식)
+    ===================================================== */
+    .chalk-tray {
+      position: fixed;
+      left: 10px;
+      right: 10px;
+      bottom: 10px;
+      height: 18px;
+      background: linear-gradient(180deg, var(--wood-light) 0%, var(--wood-mid) 45%, var(--wood-dark) 100%);
+      box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.35);
+      z-index: 8;
+      pointer-events: none;
+      display: flex;
+      align-items: flex-end;
+      justify-content: flex-end;
+      padding: 0 28px 3px;
+      gap: 10px;
+    }
+
+    .chalk-stick {
+      height: 6px;
+      border-radius: 3px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    }
+    .chalk-stick.white { width: 42px; background: linear-gradient(180deg, #fff, #dfe3dc); }
+    .chalk-stick.yellow { width: 28px; background: linear-gradient(180deg, #fff0a6, #ebd05e); }
+    .chalk-stick.pink { width: 24px; background: linear-gradient(180deg, #ffd4dc, #e99aa8); }
+    .chalk-stick.blue { width: 20px; background: linear-gradient(180deg, #d0eaff, #8fc3ee); }
+
+    .chalk-eraser {
+      width: 58px;
+      height: 11px;
+      margin-left: 12px;
+      border-radius: 3px 3px 1px 1px;
+      background: linear-gradient(180deg, #3c3a37 0%, #3c3a37 55%, #b6946b 56%, #8f6b43 100%);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+    }
+
+    /* =====================================================
+       6. 모달 & 라이트박스 & 토스트
+    ===================================================== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(9, 20, 14, 0.72);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-panel {
+      width: 100%;
+      max-width: 500px;
+      max-height: 92vh;
+      overflow-y: auto;
+      border-radius: var(--radius-lg);
+      background: #1f392c;
+      border: 2px solid var(--wood-light);
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+      color: var(--chalk);
+      padding: 20px 22px;
+    }
+
+    .modal-panel.wide {
+      max-width: 560px;
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 12px;
+      border-bottom: 1.5px dashed var(--chalk-line);
+      margin-bottom: 16px;
+    }
+
+    .modal-title {
+      margin: 0;
+      font-family: var(--font-chalk);
+      font-size: 1.65rem;
+      font-weight: 700;
+      color: var(--accent-yellow);
+    }
+
+    .field {
+      margin-bottom: 14px;
+    }
+
+    .field-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .field label {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--chalk);
+    }
+
+    .field-hint {
+      margin-top: 4px;
+      font-size: 0.76rem;
+      color: var(--chalk-muted);
+      line-height: 1.45;
+    }
+
+    .input, .textarea, .select {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: var(--radius-sm);
+      border: 1.5px solid rgba(244, 246, 240, 0.3);
+      background: rgba(0, 0, 0, 0.24);
+      color: var(--chalk);
+      font-size: 0.92rem;
+      outline: none;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .input:focus, .textarea:focus, .select:focus {
+      border-color: var(--accent-yellow);
+      background: rgba(0, 0, 0, 0.36);
+    }
+
+    .select option {
+      background: #1f392c;
+      color: var(--chalk);
+    }
+
+    .textarea {
+      resize: vertical;
+      min-height: 105px;
+      line-height: 1.55;
+    }
+
+    /* 색상 선택 버튼 */
+    .color-palette {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      flex-wrap: wrap;
+    }
+
+    .color-swatch {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 2.5px solid rgba(255, 255, 255, 0.35);
+      padding: 0;
+      position: relative;
+      transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+
+    .color-swatch:hover {
+      transform: scale(1.08);
+    }
+
+    .color-swatch.selected {
+      border-color: var(--accent-yellow);
+      box-shadow: 0 0 0 3px rgba(255, 226, 122, 0.35);
+      transform: scale(1.08);
+    }
+
+    .color-swatch[data-color="ivory"] { background: var(--card-ivory); }
+    .color-swatch[data-color="yellow"] { background: var(--card-yellow); }
+    .color-swatch[data-color="mint"] { background: var(--card-mint); }
+    .color-swatch[data-color="sky"] { background: var(--card-sky); }
+    .color-swatch[data-color="pink"] { background: var(--card-pink); }
+    .color-swatch[data-color="chalk"] {
+      background: var(--board-bg);
+      border-style: dashed;
+      border-color: var(--chalk);
+    }
+
+    /* 이미지 업로드 영역 */
+    .image-tabs {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    .image-tab {
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid rgba(244, 246, 240, 0.25);
+      background: transparent;
+      color: var(--chalk-muted);
+      font-size: 0.78rem;
+    }
+
+    .image-tab.active {
+      background: rgba(244, 246, 240, 0.18);
+      color: var(--chalk);
+      border-color: rgba(244, 246, 240, 0.55);
+      font-weight: 700;
+    }
+
+    .upload-box {
+      border: 1.5px dashed rgba(244, 246, 240, 0.38);
+      border-radius: var(--radius-sm);
+      padding: 14px;
+      text-align: center;
+      background: rgba(255, 255, 255, 0.04);
+      cursor: pointer;
+      font-size: 0.86rem;
+      color: var(--chalk-muted);
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .upload-box:hover {
+      border-color: var(--accent-yellow);
+      background: rgba(255, 226, 122, 0.08);
+      color: var(--chalk);
+    }
+
+    .image-preview-wrap {
+      position: relative;
+      margin-top: 8px;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid rgba(244, 246, 240, 0.28);
+      background: rgba(0, 0, 0, 0.28);
+      display: none;
+    }
+
+    .image-preview-wrap.visible {
+      display: block;
+    }
+
+    .image-preview {
+      display: block;
+      width: 100%;
+      max-height: 200px;
+      object-fit: contain;
+    }
+
+    .image-remove-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: none;
+      background: rgba(15, 20, 17, 0.8);
+      color: #fff;
+      font-size: 0.76rem;
+    }
+
+    .modal-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 18px;
+      padding-top: 12px;
+      border-top: 1px dashed rgba(244, 246, 240, 0.2);
+    }
+
+    .modal-footer-right {
+      display: flex;
+      gap: 8px;
+      margin-left: auto;
+    }
+
+    /* 보드 목록 */
+    .board-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 210px;
+      overflow-y: auto;
+      margin-top: 8px;
+    }
+
+    .board-list-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(244, 246, 240, 0.22);
+      background: rgba(0, 0, 0, 0.2);
+      text-align: left;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .board-list-item:hover {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: var(--accent-yellow);
+    }
+
+    .board-list-item.current {
+      border-color: var(--accent-mint);
+      background: rgba(157, 232, 196, 0.12);
+    }
+
+    /* 안내 박스 */
+    .info-box {
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
+      background: rgba(0, 0, 0, 0.26);
+      border: 1px dashed rgba(244, 246, 240, 0.28);
+      font-size: 0.84rem;
+      line-height: 1.55;
+      color: var(--chalk-muted);
+      margin-bottom: 14px;
+    }
+
+    .info-box strong {
+      color: var(--chalk);
+    }
+
+    .info-box code {
+      background: rgba(255, 255, 255, 0.12);
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: var(--accent-yellow);
+      font-size: 0.8rem;
+    }
+
+    /* 라이트박스 */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(5, 12, 8, 0.9);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      cursor: zoom-out;
+    }
+
+    .lightbox.open {
+      display: flex;
+    }
+
+    .lightbox img {
+      max-width: 94vw;
+      max-height: 88vh;
+      border-radius: 10px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
+    }
+
+    /* 토스트 */
+    .toast-stack {
+      position: fixed;
+      left: 50%;
+      bottom: 38px;
+      transform: translateX(-50%);
+      z-index: 90;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .toast {
+      padding: 9px 16px;
+      border-radius: 999px;
+      background: rgba(18, 32, 24, 0.94);
+      border: 1.5px solid rgba(255, 226, 122, 0.6);
+      color: var(--chalk);
+      font-size: 0.86rem;
+      font-weight: 500;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      animation: toastIn 0.2s ease;
+    }
+
+    .toast.error {
+      border-color: #ff8e8e;
+      color: #ffd9d9;
+    }
+
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* 로딩 오버레이 */
+    .loading-state {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 10px;
+      color: var(--chalk-muted);
+      font-family: var(--font-chalk);
+      font-size: 1.45rem;
+    }
+
+    /* =====================================================
+       7. 반응형 (모바일 / 태블릿)
+    ===================================================== */
+    @media (max-width: 720px) {
+      body {
+        border-width: 6px;
+      }
+      body::before {
+        inset: 6px;
+      }
+      .board-header {
+        padding: 12px 12px 10px;
+      }
+      .board-viewport {
+        padding: 14px 12px 34px;
+        gap: 14px;
+        scroll-snap-type: x proximity;
+      }
+      .section-column {
+        flex: 0 0 86vw;
+        max-width: 86vw;
+        scroll-snap-align: center;
+      }
+      .add-section-column {
+        flex: 0 0 74vw;
+        scroll-snap-align: center;
+      }
+      .field-row {
+        grid-template-columns: 1fr;
+      }
+      .chalk-tray {
+        left: 6px;
+        right: 6px;
+        bottom: 6px;
+        height: 14px;
+        padding: 0 16px 2px;
+      }
+      .chalk-eraser {
+        display: none;
+      }
+      .demo-banner {
+        padding: 6px 12px;
+      }
+      .toolbar {
+        width: 100%;
+      }
+    }
+
+    @media (max-width: 900px) {
+      .mobile-section-nav {
+        display: flex;
+      }
+    }
+
+    /* 인쇄 시 QR 카드만 깔끔하게 출력 */
+    @media print {
+      body * {
+        visibility: hidden !important;
+      }
+      #qrModal, #qrModal .qr-card-frame, #qrModal .qr-card-frame * {
+        visibility: visible !important;
+      }
+      #qrModal {
+        position: fixed !important;
+        inset: 0 !important;
+        display: flex !important;
+        background: #fff !important;
+      }
+      #qrModal .modal-panel {
+        background: #fff !important;
+        border: none !important;
+        box-shadow: none !important;
+      }
+      #qrModal .qr-card-frame {
+        box-shadow: none !important;
+        border: 3px solid #1e382b !important;
+      }
+      #qrModal .qr-canvas {
+        width: 340px !important;
+        height: 340px !important;
+      }
+    }
+  </style>
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<style>
+body{visibility:hidden}
+body:not(.teacher) :is(#boardsBtn,#newSectionBtn,#qrShareBtn,#shareBtn,#archive,#closeWall,#rotateWall,.section-actions,.card-move-select),body.locked:not(.teacher) :is(.add-card-btn,.card-tools,.like-btn),.image-tabs{display:none!important}
+body:not(.teacher) :is(.section-title,#boardTitle){pointer-events:none}
+.doc,.card-content a{color:#174d50;text-decoration:underline;overflow-wrap:anywhere}
+.doc{display:block;padding:9px 0;font-size:.95rem}
+#material{width:100%;padding:8px 0} .toolbar{flex-wrap:wrap}
+</style></head>
+<body>
+  <!-- 상단 칠판 헤더 -->
+  <header class="board-header">
+    <div class="brand-group">
+      <div class="board-title-wrap">
+        <div class="board-title-row">
+          <h1 class="board-title" id="boardTitle" title="클릭하여 보드 제목 수정">아이디어 칠판</h1>
+          <button type="button" class="status-pill" id="statusPill" title="연결 상태 및 Supabase 설정">
+            <span class="status-dot"></span>
+            <span id="statusText">데모 모드</span>
+          </button>
+        </div>
+        <div class="board-meta">
+          <span class="board-code-pill" id="boardCodePill">#main</span>
+          <span id="boardStats">섹션 0 · 카드 0</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <div class="sort-group" role="group" aria-label="카드 정렬 방식">
+        <button type="button" class="sort-btn active" data-sort="manual">직접</button>
+        <button type="button" class="sort-btn" data-sort="likes">인기순</button>
+        <button type="button" class="sort-btn" data-sort="newest">최신순</button>
+      </div>
+      <button type="button" class="btn nickname-chip" id="nicknameBtn" title="내 닉네임 변경">👤 닉네임</button>
+      <button type="button" class="btn" id="boardsBtn">제목 수정</button>
+<button class="btn" id="reloadWall">새로고침</button>
+<button class="btn" id="archive">자료 백업</button>
+<button class="btn" id="closeWall">제출 마감</button>
+<button class="btn" id="rotateWall">초대 링크 변경</button>
+      <button type="button" class="btn btn-chalk-mint" id="qrShareBtn">📱 QR 공유</button>
+      <button type="button" class="btn" id="shareBtn">🔗 링크 복사</button>
+      <button type="button" class="btn btn-chalk-primary" id="newSectionBtn">+ 섹션 추가</button>
+    </div>
+  </header>
+
+  <!-- 데모 모드 안내 바 -->
+  <div class="demo-banner hidden" id="demoBanner">
+    <span>✏️ 현재는 <strong>로컬 데모 모드</strong>입니다. 이 브라우저의 탭끼리는 실시간 동기화되며, 다른 기기와 공유하려면 Supabase를 연결해 주세요.</span>
+    <button type="button" class="demo-banner-link" id="openSetupBtn">실시간 연결 설정 보기</button>
+  </div>
+
+  <!-- 모바일 학생용 섹션 바로가기 바 -->
+  <nav class="mobile-section-nav" id="mobileSectionNav" aria-label="섹션 바로가기"></nav>
+
+  <!-- 메인 칠판 보드 영역 -->
+  <main class="board-viewport" id="boardViewport">
+    <div class="loading-state">칠판을 닦고 준비하는 중...</div>
+  </main>
+
+  <!-- 하단 원목 분필 받침대 장식 -->
+  <div class="chalk-tray" aria-hidden="true">
+    <span class="chalk-stick white"></span>
+    <span class="chalk-stick yellow"></span>
+    <span class="chalk-stick pink"></span>
+    <span class="chalk-stick blue"></span>
+    <span class="chalk-eraser"></span>
+  </div>
+
+  <!-- 카드 작성 / 수정 모달 -->
+  <div class="modal-backdrop" id="cardModal" role="dialog" aria-modal="true" aria-labelledby="cardModalTitle">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 class="modal-title" id="cardModalTitle">새 카드 쓰기</h2>
+        <button type="button" class="icon-btn" data-close-modal="cardModal" aria-label="닫기">✕</button>
+      </div>
+      <form id="cardForm">
+<div class="field"><label for="material">자료 첨부 · 한 파일당 40MB까지</label><input id="material" type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.xls,.xlsx,.hwp,.hwpx,.mp4,.mov,.webm,.m4v,.jpg,.jpeg,.png,.webp"><div class="field-hint" id="materialNote"></div></div>
+        <input type="hidden" id="cardIdInput" />
+
+        <div class="field-row">
+          <div class="field">
+            <label for="cardSectionSelect">섹션</label>
+            <select id="cardSectionSelect" class="select" required></select>
+          </div>
+          <div class="field">
+            <label for="cardAuthorInput">작성자 닉네임 *</label>
+            <input type="text" id="cardAuthorInput" class="input" maxlength="24" placeholder="예: 민수" required />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="cardTitleInput">제목 (선택)</label>
+          <input type="text" id="cardTitleInput" class="input" maxlength="80" placeholder="핵심 아이디어를 한 줄로 적어보세요" />
+        </div>
+
+        <div class="field">
+          <label for="cardContentInput">메모 내용</label>
+          <textarea id="cardContentInput" class="textarea" maxlength="1000" placeholder="자유롭게 의견을 적어주세요 (Ctrl+Enter로 바로 등록)"></textarea>
+        </div>
+
+        <div class="field">
+          <label>카드 색상</label>
+          <div class="color-palette" id="colorPalette">
+            <button type="button" class="color-swatch selected" data-color="yellow" title="노란색"></button>
+            <button type="button" class="color-swatch" data-color="ivory" title="아이보리"></button>
+            <button type="button" class="color-swatch" data-color="mint" title="민트색"></button>
+            <button type="button" class="color-swatch" data-color="sky" title="하늘색"></button>
+            <button type="button" class="color-swatch" data-color="pink" title="분홍색"></button>
+            <button type="button" class="color-swatch" data-color="chalk" title="분필(투명) 스타일"></button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>이미지 첨부 (선택)</label>
+          <div class="image-tabs">
+            <button type="button" class="image-tab active" data-img-tab="upload">파일 업로드</button>
+            <button type="button" class="image-tab" data-img-tab="url">이미지 주소(URL)</button>
+          </div>
+
+          <div id="imgUploadPane">
+            <div class="upload-box" id="uploadDropzone">
+              📷 클릭하거나 이미지를 드래그해 첨부하세요 (자동 압축됨)
+            </div>
+            <input type="file" id="cardImageFile" accept="image/*" hidden />
+          </div>
+
+          <div id="imgUrlPane" style="display: none;">
+            <input type="url" id="cardImageUrlInput" class="input" placeholder="https://example.com/photo.jpg" />
+            <div class="field-hint">외부 이미지 주소(http/https)를 붙여넣으면 바로 미리보기가 표시됩니다.</div>
+          </div>
+
+          <div class="image-preview-wrap" id="imagePreviewWrap">
+            <img src="" alt="첨부 이미지 미리보기" class="image-preview" id="imagePreview" />
+            <button type="button" class="image-remove-btn" id="removeImageBtn">이미지 제거</button>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-danger" id="deleteCardBtn" style="display: none;">삭제</button>
+          <div class="modal-footer-right">
+            <button type="button" class="btn" data-close-modal="cardModal">취소</button>
+            <button type="submit" class="btn btn-chalk-primary" id="saveCardBtn">카드 붙이기</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 섹션 추가 / 이름 수정 모달 -->
+  <div class="modal-backdrop" id="sectionModal" role="dialog" aria-modal="true" aria-labelledby="sectionModalTitle">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 class="modal-title" id="sectionModalTitle">새 섹션 추가</h2>
+        <button type="button" class="icon-btn" data-close-modal="sectionModal" aria-label="닫기">✕</button>
+      </div>
+      <form id="sectionForm">
+        <input type="hidden" id="sectionIdInput" />
+        <div class="field">
+          <label for="sectionTitleInput">섹션 이름 *</label>
+          <input type="text" id="sectionTitleInput" class="input" maxlength="40" placeholder="예: 💡 아이디어, ❓ 질문, ✅ 실행 계획" required />
+          <div class="field-hint">앞에 이모지를 넣으면 칠판에서 한눈에 보기 좋아요!</div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-danger" id="deleteSectionBtn" style="display: none;">섹션 삭제</button>
+          <div class="modal-footer-right">
+            <button type="button" class="btn" data-close-modal="sectionModal">취소</button>
+            <button type="submit" class="btn btn-chalk-primary" id="saveSectionBtn">추가하기</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 보드 이동 / 새 보드 만들기 모달 -->
+  <div class="modal-backdrop" id="boardsModal" role="dialog" aria-modal="true" aria-labelledby="boardsModalTitle">
+    <div class="modal-panel wide">
+      <div class="modal-header">
+        <h2 class="modal-title" id="boardsModalTitle">보드 이동 · 새 방 만들기</h2>
+        <button type="button" class="icon-btn" data-close-modal="boardsModal" aria-label="닫기">✕</button>
+      </div>
+
+      <form id="boardSwitchForm">
+        <div class="field">
+          <label for="newBoardCodeInput">보드 코드로 이동 / 새로 만들기</label>
+          <div style="display: flex; gap: 8px;">
+            <input type="text" id="newBoardCodeInput" class="input" maxlength="40" placeholder="예: 3학년1반, 프로젝트-회의, ideas" required />
+            <button type="submit" class="btn btn-chalk-primary">열기</button>
+          </div>
+          <div class="field-hint">없는 코드면 자동으로 새 보드(기본 3개 섹션 포함)가 만들어지며, 주소창이 <code>?board=코드</code>로 바뀝니다.</div>
+        </div>
+      </form>
+
+      <div class="field">
+        <label>현재 보드 제목 수정</label>
+        <div style="display: flex; gap: 8px;">
+          <input type="text" id="editBoardTitleInput" class="input" maxlength="60" placeholder="보드 제목" />
+          <button type="button" class="btn" id="saveBoardTitleBtn">저장</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>열어본 보드 목록</label>
+        <div class="board-list" id="boardList"></div>
+      </div>
+
+      <div class="modal-footer">
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-chalk-mint" id="modalOpenQrBtn">📱 QR 공유</button>
+          <button type="button" class="btn" id="modalCopyLinkBtn">🔗 링크 복사</button>
+        </div>
+        <div class="modal-footer-right">
+          <button type="button" class="btn" data-close-modal="boardsModal">닫기</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 닉네임 변경 모달 -->
+  <div class="modal-backdrop" id="nicknameModal" role="dialog" aria-modal="true" aria-labelledby="nicknameModalTitle">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 class="modal-title" id="nicknameModalTitle">내 닉네임 설정</h2>
+        <button type="button" class="icon-btn" data-close-modal="nicknameModal" aria-label="닫기">✕</button>
+      </div>
+      <form id="nicknameForm">
+        <div class="field">
+          <label for="nicknameInput">칠판에 표시할 이름</label>
+          <input type="text" id="nicknameInput" class="input" maxlength="24" placeholder="예: 지민, 2조 김철수" required />
+          <div class="field-hint">별도 로그인 없이 이 브라우저에 기억됩니다.</div>
+        </div>
+        <div class="modal-footer">
+          <div class="modal-footer-right">
+            <button type="button" class="btn" data-close-modal="nicknameModal">취소</button>
+            <button type="submit" class="btn btn-chalk-primary">저장</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Supabase 연결 설정 모달 -->
+  <div class="modal-backdrop" id="setupModal" role="dialog" aria-modal="true" aria-labelledby="setupModalTitle">
+    <div class="modal-panel wide">
+      <div class="modal-header">
+        <h2 class="modal-title" id="setupModalTitle">실시간 서버 (Supabase) 연결</h2>
+        <button type="button" class="icon-btn" data-close-modal="setupModal" aria-label="닫기">✕</button>
+      </div>
+
+      <div class="info-box">
+        <strong>왜 Supabase인가요?</strong> 무료 티어로 실시간 동기화 DB와 이미지 저장소를 모두 제공합니다 (신용카드 불필요).<br />
+        자세한 설정 순서는 같은 폴더의 <code>SUPABASE_SETUP.md</code> 파일에 정리되어 있어요.<br />
+        모든 방문자가 자동으로 연결되게 하려면 <code>wall.html</code> 상단의 <code>SUPABASE_CONFIG</code>에 직접 입력해 주세요.
+      </div>
+
+      <form id="setupForm">
+        <div class="field">
+          <label for="supabaseUrlInput">Project URL (브라우저 테스트용 저장)</label>
+          <input type="url" id="supabaseUrlInput" class="input" placeholder="https://xxxxxxxxxxxx.supabase.co" />
+        </div>
+        <div class="field">
+          <label for="supabaseKeyInput">Anon Public Key</label>
+          <input type="text" id="supabaseKeyInput" class="input" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." />
+          <div class="field-hint">여기에 입력하면 현재 브라우저에 저장되어 바로 테스트할 수 있습니다. (비우고 저장하면 데모 모드로 돌아갑니다.)</div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-danger" id="resetSupabaseBtn">연결 해제(데모 모드)</button>
+          <div class="modal-footer-right">
+            <button type="button" class="btn" data-close-modal="setupModal">닫기</button>
+            <button type="submit" class="btn btn-chalk-primary">저장하고 새로고침</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- QR 코드 배포 모달 -->
+  <div class="modal-backdrop" id="qrModal" role="dialog" aria-modal="true" aria-labelledby="qrModalTitle">
+    <div class="modal-panel qr-panel" id="qrPanel">
+      <div class="modal-header">
+        <h2 class="modal-title" id="qrModalTitle">📱 학생 배포용 QR 코드</h2>
+        <button type="button" class="icon-btn" data-close-modal="qrModal" aria-label="닫기">✕</button>
+      </div>
+
+      <div class="qr-warn hidden" id="qrLocalWarn">
+        ⚠️ 현재 <strong>내 컴퓨터 파일/로컬 주소</strong>로 열려 있어 학생 스마트폰에서는 접속되지 않습니다. GitHub Pages 등에 배포한 <code>https://</code> 주소로 열거나, 아래 입력창에 배포 주소를 붙여넣어 QR을 만들어 주세요.
+      </div>
+      <div class="qr-warn hidden" id="qrDemoWarn">
+        💡 현재 <strong>데모 모드</strong>입니다. 학생들이 쓴 글이 교사 화면에 실시간으로 보이려면 Supabase를 먼저 연결해 주세요.
+      </div>
+
+      <div class="qr-card-frame" id="qrCardFrame">
+        <div class="qr-card-board-title" id="qrBoardTitle">아이디어 칠판</div>
+        <canvas class="qr-canvas" id="qrCanvas" width="360" height="360" aria-label="담벼락 접속 QR 코드"></canvas>
+        <div class="qr-fallback" id="qrFallback" style="display: none;">QR 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 다시 열어주세요.</div>
+        <div class="qr-card-guide">스마트폰 카메라로 스캔해 섹션에 글을 써보세요!</div>
+        <div class="qr-card-url-text" id="qrUrlText"></div>
+      </div>
+
+      <div class="field" style="text-align: left; margin-bottom: 6px;">
+        <label for="qrUrlInput">학생용 초대 주소</label>
+        <div style="display: flex; gap: 8px;">
+          <input type="url" id="qrUrlInput" readonly class="input" placeholder="학생용 초대 주소" />
+          <button type="button" class="btn" id="qrResetUrlBtn" title="현재 페이지 주소로 되돌리기">현재 주소</button>
+        </div>
+      </div>
+
+      <div class="qr-actions">
+        <button type="button" class="btn" id="qrZoomBtn">🔍 크게 보기</button>
+        <button type="button" class="btn btn-chalk-primary" id="qrDownloadBtn">🖼️ PNG 저장</button>
+        <button type="button" class="btn" id="qrPrintBtn">🖨️ 인쇄</button>
+        <button type="button" class="btn" id="qrCopyBtn">🔗 링크 복사</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 이미지 확대 라이트박스 -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-label="이미지 크게 보기">
+    <img src="" alt="확대 이미지" id="lightboxImg" />
+  </div>
+
+  <!-- 토스트 알림 -->
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script>
+    /* =====================================================
+       1. Supabase 설정 영역
+       ✏️ Supabase 프로젝트의 Project URL과 anon public key를 넣으면
+          모든 기기에서 실시간으로 공유되는 담벼락이 됩니다.
+          비워두면 서버 없이 바로 체험 가능한 로컬 데모 모드로 동작합니다.
+    ===================================================== */
+    const SUPABASE_CONFIG = {
+      url: "",
+      anonKey: "",
+      storageBucket: "wall-images",
+    };
+
+    const STORAGE_KEYS = {
+      clientId: "chalkwall_client_id",
+      nickname: "chalkwall_nickname",
+      recentBoards: "chalkwall_recent_boards",
+      localDb: "chalkwall_local_db_v1",
+      sbOverride: "chalkwall_supabase_override",
+    };
+
+    const DEFAULT_SECTIONS = [
+      "💡 아이디어",
+      "🙋 질문 · 의견",
+      "⭐ 좋아요 · 결정",
+    ];
+
+    const VALID_COLORS = ["yellow", "ivory", "mint", "sky", "pink", "chalk"];
+
+    /* =====================================================
+       2. 전역 상태
+    ===================================================== */
+    const state = {
+      mode: "demo", // "demo" | "live"
+      boardId: "main",
+      board: null,
+      sections: [],
+      cards: [],
+      likes: [], // { card_id, client_id, board_id }
+      sortMode: "manual", // "manual" | "likes" | "newest"
+      clientId: "",
+      nickname: "",
+      dragCardId: null,
+      pendingImageDataUrl: null,
+      pendingImageFile: null,
+      pendingImageRemoved: false,
+      activeImageTab: "upload",
+      selectedColor: "yellow",
+      adapter: null,
+    };
+
+    /* =====================================================
+       3. 유틸리티 함수
+    ===================================================== */
+    function uid() {
+      if (window.crypto && typeof window.crypto.randomUUID === "function") {
+        return window.crypto.randomUUID();
+      }
+      return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+        const r = (Math.random() * 16) | 0;
+        const v = c === "x" ? r : (r & 0x3) | 0x8;
+        return v.toString(16);
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function sanitizeBoardSlug(raw) {
+      const cleaned = String(raw || "")
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, "-")
+        .replace(/[^\p{L}\p{N}_-]/gu, "")
+        .replace(/-+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 40);
+      return cleaned || "main";
+    }
+
+    function safeImageSrc(src) {
+      if (!src) return "";
+      const val = String(src).trim();
+      if (/^https?:\/\//i.test(val)) return val;
+      if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(val)) return val;
+      return "";
+    }
+
+    function formatRelativeTime(iso) {
+      if (!iso) return "";
+      const date = new Date(iso);
+      const diffSec = Math.floor((Date.now() - date.getTime()) / 1000);
+      if (diffSec < 60) return "방금 전";
+      const diffMin = Math.floor(diffSec / 60);
+      if (diffMin < 60) return `${diffMin}분 전`;
+      const diffHr = Math.floor(diffMin / 60);
+      if (diffHr < 24) return `${diffHr}시간 전`;
+      const diffDay = Math.floor(diffHr / 24);
+      if (diffDay < 7) return `${diffDay}일 전`;
+      return `${date.getMonth() + 1}/${date.getDate()}`;
+    }
+
+    function showToast(message, isError = false) {
+      const stack = document.getElementById("toastStack");
+      const el = document.createElement("div");
+      el.className = "toast" + (isError ? " error" : "");
+      el.textContent = message;
+      stack.appendChild(el);
+      setTimeout(() => {
+        el.style.transition = "opacity 0.25s ease, transform 0.25s ease";
+        el.style.opacity = "0";
+        el.style.transform = "translateY(8px)";
+        setTimeout(() => el.remove(), 260);
+      }, 2800);
+    }
+
+    function getOrCreateClientId() {
+      let id = localStorage.getItem(STORAGE_KEYS.clientId);
+      if (!id) {
+        id = "u_" + uid();
+        localStorage.setItem(STORAGE_KEYS.clientId, id);
+      }
+      return id;
+    }
+
+    function getActiveSupabaseCredentials() {
+      if (SUPABASE_CONFIG.url && SUPABASE_CONFIG.anonKey) {
+        return {
+          url: SUPABASE_CONFIG.url.trim(),
+          anonKey: SUPABASE_CONFIG.anonKey.trim(),
+          storageBucket: SUPABASE_CONFIG.storageBucket || "wall-images",
+          source: "config",
+        };
+      }
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.sbOverride) || "null");
+        if (saved && saved.url && saved.anonKey) {
+          return {
+            url: saved.url.trim(),
+            anonKey: saved.anonKey.trim(),
+            storageBucket: SUPABASE_CONFIG.storageBucket || "wall-images",
+            source: "local",
+          };
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    function getRecentBoards() {
+      try {
+        const list = JSON.parse(localStorage.getItem(STORAGE_KEYS.recentBoards) || "[]");
+        return Array.isArray(list) ? list : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function rememberBoard(board) {
+      if (!board) return;
+      const list = getRecentBoards().filter((b) => b.id !== board.id);
+      list.unshift({
+        id: board.id,
+        title: board.title || board.id,
+        visitedAt: new Date().toISOString(),
+      });
+      localStorage.setItem(STORAGE_KEYS.recentBoards, JSON.stringify(list.slice(0, 15)));
+    }
+
+    async function compressImageFile(file, maxWidth = 1100, quality = 0.8) {
+      if (!file.type.startsWith("image/")) {
+        throw new Error("이미지 파일만 첨부할 수 있어요.");
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        throw new Error("10MB 이하의 이미지를 선택해 주세요.");
+      }
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("이미지를 읽지 못했어요."));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error("지원하지 않는 이미지 형식입니다."));
+          img.onload = () => {
+            let { width, height } = img;
+            if (width > maxWidth) {
+              height = Math.round((height * maxWidth) / width);
+              width = maxWidth;
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0, width, height);
+            const dataUrl = canvas.toDataURL("image/jpeg", quality);
+            canvas.toBlob(
+              (blob) => {
+                resolve({ dataUrl, blob });
+              },
+              "image/jpeg",
+              quality
+            );
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function openModal(id) {
+      document.getElementById(id).classList.add("open");
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.remove("open");
+    }
+
+    /* =====================================================
+       4. 로컬 데모 어댑터 (localStorage + BroadcastChannel)
+    ===================================================== */
+    const base="https://megfsharonohxpfpmwcf.supabase.co", access=location.hash.slice(1);
+const storageClient=window.supabase?.createClient(base,"sb_publishable_lGX8mzubO-89Zd5P3ZwJZQ_7cKWD4LM",{auth:{persistSession:false,detectSessionInUrl:false}}).storage.from('class-files');
+async function api(action,id,p){
+ const res=await fetch(base+'/functions/v1/wall',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,id,p,client:state.clientId,key:access})});
+ const data=await res.json();if(!res.ok)throw Error(data.error||'네트워크 오류');return data
+}
+async function upload(file,ext){
+ if(file.size>41943040||!file.size)throw Error('비어 있지 않은 40MB 이하 파일을 선택해 주세요.');
+ if(!storageClient)throw Error('업로드 도구를 불러오지 못했어요. 새로고침해 주세요.');
+ const {path,token}=await api('upload',null,{ext});
+ const {error}=await storageClient.uploadToSignedUrl(path,token,file,{contentType:file.type||'application/octet-stream'});
+ if(error)throw Error('파일 업로드 실패 · 네트워크와 용량을 확인해 주세요.');
+ return path
+}
+class SupabaseAdapter{
+ loadBoard(){return api('load')}
+ subscribe(_,cb){setInterval(()=>{if(!document.hidden&&![...document.querySelectorAll('video')].some(v=>!v.paused)&&!state.dragCardId)cb()},30000)}
+ updateBoardTitle(_,title){return api('title',null,{title})}
+ createSection(_,title,position){return api('section',null,{title,position})}
+ updateSection(_,id,title){return api('rename',id,{title})}
+ deleteSection(_,id){return api('remove',id)}
+ uploadImage(_,blob){return upload(blob,'jpg')}
+ createCard(p){return api('create',null,p)}
+ updateCard(_,id,p){return api('edit',id,p)}
+ deleteCard(_,id){return api('delete',id)}
+ reorderCards(_,updates){return api('move',null,{updates})}
+ toggleLike(_,id,c,on){return api('like',id,{on})}
+}
+function linkText(value){return String(value).split(/(https?:\/\/[^\s<>"']+)/gi).map((v,i)=>i%2?'<a target="_blank" rel="noopener noreferrer" href="'+escapeHtml(v)+'">'+escapeHtml(v)+'</a>':escapeHtml(v)).join('')}
+function attachmentHtml(c){
+ if(!c.filename)return '';
+ if(!c.fileUrl)return '<p>첨부파일 연결을 확인해 주세요.</p>';
+ const url=escapeHtml(c.fileUrl);
+ return (/\.(mp4|mov|webm|m4v)$/i.test(c.filename)?'<video controls playsinline preload="none" style="width:100%" src="'+url+'"></video>':'')+'<a class="doc" target="_blank" rel="noopener noreferrer" href="'+url+'">📎 '+escapeHtml(c.filename)+'</a>'
+}
+
+function getLikeInfo(cardId) {
+      let count = 0;
+      let liked = false;
+      for (const like of state.likes) {
+        if (like.card_id === cardId) {
+          count += 1;
+          if (like.client_id === state.clientId) liked = true;
+        }
+      }
+      return { count, liked };
+    }
+
+    function getSortedCardsForSection(sectionId) {
+      const list = state.cards.filter((c) => c.section_id === sectionId);
+      if (state.sortMode === "likes") {
+        return [...list].sort((a, b) => {
+          const diff = getLikeInfo(b.id).count - getLikeInfo(a.id).count;
+          if (diff !== 0) return diff;
+          return new Date(b.created_at) - new Date(a.created_at);
+        });
+      }
+      if (state.sortMode === "newest") {
+        return [...list].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+      }
+      return [...list].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+    }
+
+    function renderHeader() {
+      const titleEl = document.getElementById("boardTitle");
+      const codeEl = document.getElementById("boardCodePill");
+      const statsEl = document.getElementById("boardStats");
+      const nickBtn = document.getElementById("nicknameBtn");
+      const statusPill = document.getElementById("statusPill");
+      const statusText = document.getElementById("statusText");
+      const demoBanner = document.getElementById("demoBanner");
+
+      const title = state.board?.title || "칠판 담벼락";
+      titleEl.textContent = title;
+      document.title = `${title} | 칠판 담벼락`;
+      document.body.classList.toggle('teacher',state.board.admin);
+document.body.classList.toggle('locked',state.board.closed);
+document.getElementById('closeWall').textContent=state.board.closed?'제출 재개':'제출 마감';
+codeEl.textContent = (state.board.admin?'교사용 · 주소 공유 금지':'학생용')+(state.board.closed?' · 제출 마감':'');
+      statsEl.textContent = `섹션 ${state.sections.length} · 카드 ${state.cards.length}`;
+      nickBtn.textContent = state.nickname ? `👤 ${state.nickname}` : "👤 닉네임";
+
+      statusPill.classList.remove("live", "error");
+      if (state.mode === "live") {
+        statusPill.classList.add("live");
+        statusText.textContent = "30초마다 갱신";
+        demoBanner.classList.add("hidden");
+      } else {
+        statusText.textContent = "데모 모드";
+        demoBanner.classList.remove("hidden");
+      }
+
+      document.querySelectorAll(".sort-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.sort === state.sortMode);
+      });
+    }
+
+    function renderMobileSectionNav() {
+      const nav = document.getElementById("mobileSectionNav");
+      if (!nav) return;
+      nav.innerHTML = "";
+      state.sections.forEach((sec, idx) => {
+        const count = state.cards.filter((c) => c.section_id === sec.id).length;
+        const pill = document.createElement("button");
+        pill.type = "button";
+        pill.className = "mobile-sec-pill" + (idx === 0 ? " active" : "");
+        pill.dataset.jumpSectionId = sec.id;
+        pill.innerHTML = `<span>${escapeHtml(sec.title)}</span><span class="pill-count">${count}</span>`;
+        pill.addEventListener("click", () => {
+          const col = document.querySelector(`.section-column[data-section-id="${CSS.escape(sec.id)}"]`);
+          if (col) {
+            col.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+          }
+          nav.querySelectorAll(".mobile-sec-pill").forEach((p) => p.classList.toggle("active", p === pill));
+        });
+        nav.appendChild(pill);
+      });
+    }
+
+    function renderBoard() {
+      renderHeader();
+      renderMobileSectionNav();
+      const viewport = document.getElementById("boardViewport");
+      viewport.innerHTML = "";
+
+      state.sections.forEach((sec) => {
+        const col = document.createElement("section");
+        col.className = "section-column";
+        col.dataset.sectionId = sec.id;
+
+        const cards = getSortedCardsForSection(sec.id);
+
+        col.innerHTML = `
+          <div class="section-header">
+            <div class="section-title-wrap">
+              <h2 class="section-title" data-action="edit-section" data-section-id="${escapeHtml(sec.id)}" title="클릭해서 이름 수정">${escapeHtml(sec.title)}</h2>
+              <span class="section-count">${cards.length}</span>
+            </div>
+            <div class="section-actions">
+              <button type="button" class="icon-btn" data-action="edit-section" data-section-id="${escapeHtml(sec.id)}" title="섹션 수정·삭제">⋯</button>
+            </div>
+          </div>
+          <div class="section-body" data-section-drop="${escapeHtml(sec.id)}"></div>
+          <div class="section-footer">
+            <button type="button" class="add-card-btn" data-action="add-card" data-section-id="${escapeHtml(sec.id)}">＋ 이 섹션에 카드 쓰기</button>
+          </div>
+        `;
+
+        const body = col.querySelector(".section-body");
+        if (cards.length === 0) {
+          body.innerHTML = `<div class="section-empty">아직 올라온 아이디어가 없어요.<br/>아래 버튼으로 첫 카드를 붙여보세요!</div>`;
+        } else {
+          cards.forEach((card) => {
+            body.appendChild(createCardElement(card));
+          });
+        }
+
+        // 섹션 드래그 앤 드롭 이벤트
+        bindSectionDropEvents(col, body, sec.id);
+        viewport.appendChild(col);
+      });
+
+      // 맨 오른쪽 새 섹션 추가 영역
+      const addCol = document.createElement("button");
+      addCol.type = "button";
+      addCol.className = "add-section-column";
+      addCol.innerHTML = `＋ 새 섹션 추가<span class="add-section-sub">주제별 칸막이를 자유롭게 늘려보세요</span>`;
+      addCol.addEventListener("click", () => openSectionModal());
+      viewport.appendChild(addCol);
+    }
+
+    function createCardElement(card) {
+      const el = document.createElement("article");
+      el.className = "idea-card";
+      el.draggable = state.board.admin;
+      el.dataset.cardId = card.id;
+      el.dataset.sectionId = card.section_id;
+      el.dataset.color = VALID_COLORS.includes(card.color) ? card.color : "yellow";
+
+      const isMine = card.author_id === state.clientId;
+      const { count: likeCount, liked } = getLikeInfo(card.id);
+      const imgSrc = safeImageSrc(card.image_url);
+
+      const moveOptions = state.sections
+        .map(
+          (s) =>
+            `<option value="${escapeHtml(s.id)}" ${s.id === card.section_id ? "selected" : ""}>${escapeHtml(s.title)}</option>`
+        )
+        .join("");
+
+      el.innerHTML = `
+        <div class="card-top">
+          <div class="card-meta">
+            <span class="card-author">${escapeHtml(card.author_name || "익명")}</span>
+            ${isMine ? `<span class="card-own-badge">나</span>` : ""}
+            <span>· ${escapeHtml(formatRelativeTime(card.created_at))}</span>
+          </div>
+          <div class="card-tools">
+            <button type="button" class="card-action-btn" data-action="edit-card" data-card-id="${escapeHtml(card.id)}" title="${isMine ? "수정·삭제" : "카드 보기·수정"}">✎</button>
+          </div>
+        </div>
+        ${card.title ? `<h3 class="card-title">${escapeHtml(card.title)}</h3>` : ""}
+        ${card.content ? `<p class="card-content">${linkText(card.content)}</p>` : ""}
+        ${
+          imgSrc
+            ? `<div class="card-image-wrap" data-action="zoom-image" data-src="${escapeHtml(imgSrc)}">
+                <img class="card-image" src="${escapeHtml(imgSrc)}" alt="첨부 이미지" loading="lazy" />
+              </div>`
+            : ""
+        }
+        ${attachmentHtml(card)}<div class="card-footer">
+          <button type="button" class="like-btn ${liked ? "liked" : ""}" data-action="toggle-like" data-card-id="${escapeHtml(card.id)}" aria-pressed="${liked}">
+            <span class="like-heart">${liked ? "❤️" : "🤍"}</span>
+            <span>${likeCount}</span>
+          </button>
+          ${
+            state.sections.length > 1
+              ? `<select class="card-move-select" data-action="move-card" data-card-id="${escapeHtml(card.id)}" aria-label="다른 섹션으로 이동" title="섹션 이동">${moveOptions}</select>`
+              : ""
+          }
+        </div>
+      `;
+
+      // 카드 드래그 이벤트
+      el.addEventListener("dragstart", (e) => {
+        state.dragCardId = card.id;
+        el.classList.add("dragging");
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", card.id);
+      });
+
+      el.addEventListener("dragend", () => {
+        state.dragCardId = null;
+        el.classList.remove("dragging");
+        document.querySelectorAll(".drag-over, .drop-before").forEach((node) => {
+          node.classList.remove("drag-over", "drop-before");
+        });
+      });
+
+      el.addEventListener("dragover", (e) => {
+        if (!state.dragCardId || state.dragCardId === card.id) return;
+        e.preventDefault();
+        el.classList.add("drop-before");
+      });
+
+      el.addEventListener("dragleave", () => {
+        el.classList.remove("drop-before");
+      });
+
+      el.addEventListener("drop", async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        el.classList.remove("drop-before");
+        const dragId = state.dragCardId || e.dataTransfer.getData("text/plain");
+        if (!dragId || dragId === card.id) return;
+        await handleCardDrop(dragId, card.section_id, card.id);
+      });
+
+      if(!isMine&&!state.board.admin)el.querySelector('.card-tools')?.remove();return el;
+    }
+
+    function bindSectionDropEvents(col, body, sectionId) {
+      col.addEventListener("dragover", (e) => {
+        if (!state.dragCardId) return;
+        e.preventDefault();
+        col.classList.add("drag-over");
+      });
+
+      col.addEventListener("dragleave", (e) => {
+        if (!col.contains(e.relatedTarget)) {
+          col.classList.remove("drag-over");
+        }
+      });
+
+      col.addEventListener("drop", async (e) => {
+        e.preventDefault();
+        col.classList.remove("drag-over");
+        const dragId = state.dragCardId || e.dataTransfer.getData("text/plain");
+        if (!dragId) return;
+        await handleCardDrop(dragId, sectionId, null);
+      });
+    }
+
+    /* =====================================================
+       7. 보드 데이터 로드 & 액션
+    ===================================================== */
+    async function refreshBoard(silent = false) {
+      try {
+        const data = await state.adapter.loadBoard(state.boardId);
+        if(silent&&JSON.stringify(state.cards)===JSON.stringify(data.cards)&&JSON.stringify(state.board)===JSON.stringify(data.board)&&JSON.stringify(state.sections)===JSON.stringify(data.sections)&&JSON.stringify(state.likes)===JSON.stringify(data.likes))return;
+state.board = data.board;
+        state.sections = data.sections;
+        state.cards = data.cards;
+        state.likes = data.likes;
+        
+        renderBoard();
+      } catch (err) {
+        console.error(err);
+        if (!silent) {
+          showToast(`보드를 불러오지 못했습니다: ${err.message}`, true);
+        }
+        const statusPill = document.getElementById("statusPill");
+        statusPill.classList.remove("live");
+        statusPill.classList.add("error");
+        document.getElementById("statusText").textContent = "연결 오류";
+      }
+    }
+
+    async function switchBoard(rawCode) {
+      const slug = sanitizeBoardSlug(rawCode);
+      state.boardId = slug;
+      const url = new URL(window.location.href);
+      url.searchParams.set("board", slug);
+      window.history.pushState({}, "", url.toString());
+      closeModal("boardsModal");
+      await refreshBoard();
+      state.adapter.subscribe(state.boardId, () => refreshBoard(true));
+      showToast(`'#${slug}' 보드로 이동했어요.`);
+    }
+
+    async function handleCardDrop(dragCardId, targetSectionId, beforeCardId) {
+      const dragCard = state.cards.find((c) => c.id === dragCardId);
+      if (!dragCard) return;
+
+      const sourceSectionId = dragCard.section_id;
+      const isSameSection = sourceSectionId === targetSectionId;
+
+      if (state.sortMode !== "manual" && isSameSection) {
+        state.sortMode = "manual";
+        showToast("순서 변경을 위해 '직접' 정렬로 전환했어요.");
+      }
+
+      // 대상 섹션 카드 배열 구성 (현재 표시 순서 기준)
+      const targetList = state.cards
+        .filter((c) => c.section_id === targetSectionId && c.id !== dragCardId)
+        .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+
+      let insertIdx = targetList.length;
+      if (beforeCardId) {
+        const idx = targetList.findIndex((c) => c.id === beforeCardId);
+        if (idx >= 0) insertIdx = idx;
+      }
+      targetList.splice(insertIdx, 0, dragCard);
+
+      const updates = targetList.map((c, idx) => ({
+        id: c.id,
+        section_id: targetSectionId,
+        position: idx,
+      }));
+
+      if (!isSameSection) {
+        const sourceList = state.cards
+          .filter((c) => c.section_id === sourceSectionId && c.id !== dragCardId)
+          .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+        sourceList.forEach((c, idx) => {
+          updates.push({
+            id: c.id,
+            section_id: sourceSectionId,
+            position: idx,
+          });
+        });
+      }
+
+      // 낙관적 UI 반영
+      const updateMap = new Map(updates.map((u) => [u.id, u]));
+      state.cards = state.cards.map((c) => {
+        const u = updateMap.get(c.id);
+        return u ? { ...c, section_id: u.section_id, position: u.position } : c;
+      });
+      renderBoard();
+
+      try {
+        await state.adapter.reorderCards(state.boardId, updates);
+      } catch (err) {
+        showToast(err.message || "카드 이동에 실패했습니다.", true);
+        await refreshBoard(true);
+      }
+    }
+
+    async function handleToggleLike(cardId) {
+      const idx = state.likes.findIndex((l) => l.card_id === cardId && l.client_id === state.clientId);
+      const shouldLike = idx < 0;
+      if (shouldLike) {
+        state.likes.push({ board_id: state.boardId, card_id: cardId, client_id: state.clientId });
+      } else {
+        state.likes.splice(idx, 1);
+      }
+      renderBoard();
+
+      try {
+        await state.adapter.toggleLike(state.boardId, cardId, state.clientId, shouldLike);
+      } catch (err) {
+        showToast(err.message || "좋아요 처리에 실패했습니다.", true);
+        await refreshBoard(true);
+      }
+    }
+
+    /* =====================================================
+       8. 모달 제어
+    ===================================================== */
+    function resetImagePreview() {
+      state.pendingImageDataUrl = null;
+      state.pendingImageFile = null;
+      document.getElementById("cardImageFile").value = "";
+      document.getElementById("cardImageUrlInput").value = "";
+      document.getElementById("imagePreview").src = "";
+      document.getElementById("imagePreviewWrap").classList.remove("visible");
+    }
+
+    function setPreviewSrc(src) {
+      const safe = safeImageSrc(src);
+      const wrap = document.getElementById("imagePreviewWrap");
+      const img = document.getElementById("imagePreview");
+      if (safe) {
+        img.src = safe;
+        wrap.classList.add("visible");
+      } else {
+        img.src = "";
+        wrap.classList.remove("visible");
+      }
+    }
+
+    function selectColorSwatch(color) {
+      state.selectedColor = VALID_COLORS.includes(color) ? color : "yellow";
+      document.querySelectorAll(".color-swatch").forEach((sw) => {
+        sw.classList.toggle("selected", sw.dataset.color === state.selectedColor);
+      });
+    }
+
+    function switchImageTab(tab) {
+      state.activeImageTab = tab;
+      document.querySelectorAll(".image-tab").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.imgTab === tab);
+      });
+      document.getElementById("imgUploadPane").style.display = tab === "upload" ? "block" : "none";
+      document.getElementById("imgUrlPane").style.display = tab === "url" ? "block" : "none";
+    }
+
+    function openCardModal({ sectionId = null, card = null } = {}) {
+      if (state.sections.length === 0) {
+        showToast("먼저 섹션을 하나 추가해 주세요.");
+        openSectionModal();
+        return;
+      }
+
+      const select = document.getElementById("cardSectionSelect");
+      select.innerHTML = state.sections
+        .map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.title)}</option>`)
+        .join("");
+
+      resetImagePreview();
+      state.pendingImageRemoved = false;
+
+      document.getElementById('material').value='';
+document.getElementById('materialNote').textContent=card?.filename?'기존 파일 · '+card.filename+' (새 파일로 교체 가능)':'PDF · 한글 · Office · 사진 · 동영상 / 링크는 본문에 붙여 넣으세요. 반 친구들도 열람할 수 있어요.';
+const isEdit = Boolean(card);
+      document.getElementById("cardModalTitle").textContent = isEdit ? "카드 수정" : "새 카드 쓰기";
+      document.getElementById("saveCardBtn").textContent = isEdit ? "저장하기" : "카드 붙이기";
+      document.getElementById("cardIdInput").value = isEdit ? card.id : "";
+      select.value = isEdit ? card.section_id : (sectionId || state.sections[0].id);
+      document.getElementById("cardAuthorInput").value = isEdit ? (card.author_name || "") : (state.nickname || "");
+      document.getElementById("cardTitleInput").value = isEdit ? (card.title || "") : "";
+      document.getElementById("cardContentInput").value = isEdit ? (card.content || "") : "";
+      selectColorSwatch(isEdit ? card.color : "yellow");
+
+      const delBtn = document.getElementById("deleteCardBtn");
+      delBtn.style.display = isEdit ? "inline-flex" : "none";
+
+      if (isEdit && card.image_url) {
+        switchImageTab("upload");
+setPreviewSrc(card.image_url);
+      } else {
+        switchImageTab("upload");
+      }
+
+      openModal("cardModal");
+      setTimeout(() => {
+        if (!document.getElementById("cardAuthorInput").value) {
+          document.getElementById("cardAuthorInput").focus();
+        } else {
+          document.getElementById("cardTitleInput").focus();
+        }
+      }, 60);
+    }
+
+    function openSectionModal(section = null) {
+      const isEdit = Boolean(section);
+      document.getElementById("sectionModalTitle").textContent = isEdit ? "섹션 수정" : "새 섹션 추가";
+      document.getElementById("saveSectionBtn").textContent = isEdit ? "저장" : "추가하기";
+      document.getElementById("sectionIdInput").value = isEdit ? section.id : "";
+      document.getElementById("sectionTitleInput").value = isEdit ? section.title : "";
+      document.getElementById("deleteSectionBtn").style.display = isEdit ? "inline-flex" : "none";
+      openModal("sectionModal");
+      setTimeout(() => document.getElementById("sectionTitleInput").focus(), 60);
+    }
+
+    async function openBoardsModal(){if(!state.board.admin)return;const title=prompt("담벼락 제목",state.board.title)?.trim();if(title)try{await state.adapter.updateBoardTitle(null,title);await refreshBoard()}catch(e){showToast(e.message,true)}}
+function openSetupModal() {
+      const creds = getActiveSupabaseCredentials();
+      document.getElementById("supabaseUrlInput").value = creds?.url || "";
+      document.getElementById("supabaseKeyInput").value = creds?.anonKey || "";
+      openModal("setupModal");
+    }
+
+    function getCurrentBoardShareUrl(){return location.origin+location.pathname+'#'+state.board.invite}
+async function copyShareLink(customUrl) {
+      const text = typeof customUrl === "string" && customUrl.trim() ? customUrl.trim() : getCurrentBoardShareUrl();
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast("초대 링크를 복사했어요! 학생들에게 공유해 보세요.");
+      } catch (_) {
+        window.prompt("아래 링크를 복사해 공유하세요:", text);
+      }
+    }
+
+    function renderQrCode(targetUrl) {
+      const canvas = document.getElementById("qrCanvas");
+      const fallback = document.getElementById("qrFallback");
+      const urlText = document.getElementById("qrUrlText");
+      const localWarn = document.getElementById("qrLocalWarn");
+      const demoWarn = document.getElementById("qrDemoWarn");
+      const boardTitleEl = document.getElementById("qrBoardTitle");
+
+      const cleanUrl = (targetUrl || "").trim() || getCurrentBoardShareUrl();
+      boardTitleEl.textContent = state.board?.title || `#${state.boardId}`;
+      urlText.textContent = cleanUrl;
+
+      const isLocalUnreachable = /^file:/i.test(cleanUrl) || /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|\/|$)/i.test(cleanUrl);
+      localWarn.classList.toggle("hidden", !isLocalUnreachable);
+      demoWarn.classList.toggle("hidden", state.mode === "live");
+
+      if (typeof window.qrcode !== "function") {
+        canvas.style.display = "none";
+        fallback.style.display = "block";
+        return;
+      }
+
+      try {
+        if (window.qrcode.stringToBytesFuncs && window.qrcode.stringToBytesFuncs["UTF-8"]) {
+          window.qrcode.stringToBytes = window.qrcode.stringToBytesFuncs["UTF-8"];
+        }
+        const qr = window.qrcode(0, "M");
+        qr.addData(cleanUrl);
+        qr.make();
+
+        const moduleCount = qr.getModuleCount();
+        const quietZone = 4;
+        const size = 440;
+        const cellSize = size / (moduleCount + quietZone * 2);
+
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, size, size);
+        ctx.fillStyle = "#162d22";
+
+        for (let row = 0; row < moduleCount; row++) {
+          for (let col = 0; col < moduleCount; col++) {
+            if (qr.isDark(row, col)) {
+              const x = Math.floor((col + quietZone) * cellSize);
+              const y = Math.floor((row + quietZone) * cellSize);
+              const w = Math.ceil(cellSize);
+              const h = Math.ceil(cellSize);
+              ctx.fillRect(x, y, w, h);
+            }
+          }
+        }
+
+        canvas.style.display = "block";
+        fallback.style.display = "none";
+      } catch (err) {
+        console.error(err);
+        canvas.style.display = "none";
+        fallback.style.display = "block";
+        fallback.textContent = "QR 코드를 만들 수 없습니다. 주소가 너무 길거나 올바르지 않을 수 있어요.";
+      }
+    }
+
+    function openQrModal() {
+      const shareUrl = getCurrentBoardShareUrl();
+      const input = document.getElementById("qrUrlInput");
+      input.value = shareUrl;
+      document.getElementById("qrPanel").classList.remove("zoomed");
+      document.getElementById("qrZoomBtn").textContent = "🔍 크게 보기";
+      renderQrCode(shareUrl);
+      openModal("qrModal");
+    }
+
+    function downloadQrPoster() {
+      const qrCanvas = document.getElementById("qrCanvas");
+      if (typeof window.qrcode !== "function" || qrCanvas.style.display === "none") {
+        showToast("저장할 QR 코드가 준비되지 않았습니다.", true);
+        return;
+      }
+
+      const targetUrl = document.getElementById("qrUrlInput").value.trim() || getCurrentBoardShareUrl();
+      const title = state.board?.title || `#${state.boardId}`;
+
+      const poster = document.createElement("canvas");
+      poster.width = 720;
+      poster.height = 920;
+      const ctx = poster.getContext("2d");
+
+      // 흰 배경 + 칠판 초록 테두리
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, poster.width, poster.height);
+      ctx.strokeStyle = "#1e382b";
+      ctx.lineWidth = 18;
+      ctx.strokeRect(24, 24, poster.width - 48, poster.height - 48);
+
+      // 상단 제목
+      ctx.fillStyle = "#1e382b";
+      ctx.textAlign = "center";
+      ctx.font = '700 44px "Gowun Dodum", "Noto Sans KR", sans-serif';
+      const clippedTitle = title.length > 20 ? title.slice(0, 20) + "…" : title;
+      ctx.fillText(clippedTitle, poster.width / 2, 118);
+
+      // 방 코드 배지
+      ctx.fillStyle = "#526a5d";
+      ctx.font = '500 24px "Noto Sans KR", sans-serif';
+      ctx.fillText(`학생용 초대 링크`, poster.width / 2, 162);
+
+      // QR 코드 이미지
+      ctx.drawImage(qrCanvas, 120, 205, 480, 480);
+
+      // 안내 문구
+      ctx.fillStyle = "#1e382b";
+      ctx.font = '700 30px "Gowun Dodum", "Noto Sans KR", sans-serif';
+      ctx.fillText("스마트폰 카메라로 스캔해", poster.width / 2, 748);
+      ctx.fillText("원하는 섹션에 글을 남겨주세요!", poster.width / 2, 790);
+
+      // 하단 주소
+      ctx.fillStyle = "#5b6d63";
+      ctx.font = '400 18px "Noto Sans KR", sans-serif';
+      const shortUrl = targetUrl.length > 58 ? targetUrl.slice(0, 56) + "…" : targetUrl;
+      ctx.fillText(shortUrl, poster.width / 2, 852);
+
+      const link = document.createElement("a");
+      link.download = `qr-${state.boardId}.png`;
+      link.href = poster.toDataURL("image/png");
+      link.click();
+      showToast("배포용 QR 이미지를 저장했어요!");
+    }
+
+    /* =====================================================
+       9. 이벤트 연결
+    ===================================================== */
+    function bindEvents() {
+      // 헤더 버튼
+      document.getElementById("newSectionBtn").addEventListener("click", () => openSectionModal());
+      document.getElementById("boardsBtn").addEventListener("click", openBoardsModal);
+      document.getElementById("boardTitle").addEventListener("click", openBoardsModal);
+      document.getElementById("shareBtn").addEventListener("click", () => copyShareLink());
+      document.getElementById("modalCopyLinkBtn").addEventListener("click", () => copyShareLink());
+      document.getElementById("qrShareBtn").addEventListener("click", openQrModal);
+      document.getElementById("modalOpenQrBtn").addEventListener("click", () => {
+        closeModal("boardsModal");
+        openQrModal();
+      });
+      document.getElementById("qrUrlInput").addEventListener("input", (e) => {
+        renderQrCode(e.target.value);
+      });
+      document.getElementById("qrResetUrlBtn").addEventListener("click", () => {
+        const current = getCurrentBoardShareUrl();
+        document.getElementById("qrUrlInput").value = current;
+        renderQrCode(current);
+      });
+      document.getElementById("qrZoomBtn").addEventListener("click", () => {
+        const panel = document.getElementById("qrPanel");
+        const zoomed = panel.classList.toggle("zoomed");
+        document.getElementById("qrZoomBtn").textContent = zoomed ? "🗗 기본 크기" : "🔍 크게 보기";
+      });
+      document.getElementById("qrDownloadBtn").addEventListener("click", downloadQrPoster);
+      document.getElementById("qrPrintBtn").addEventListener("click", () => window.print());
+      document.getElementById("qrCopyBtn").addEventListener("click", () => {
+        copyShareLink(document.getElementById("qrUrlInput").value);
+      });
+      document.getElementById("statusPill").addEventListener("click", openSetupModal);
+      document.getElementById("openSetupBtn").addEventListener("click", openSetupModal);
+
+      document.getElementById("nicknameBtn").addEventListener("click", () => {
+        document.getElementById("nicknameInput").value = state.nickname || "";
+        openModal("nicknameModal");
+        setTimeout(() => document.getElementById("nicknameInput").focus(), 60);
+      });
+
+      // 정렬 전환
+      document.querySelectorAll(".sort-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.sortMode = btn.dataset.sort;
+          renderBoard();
+        });
+      });
+
+      // 보드 영역 이벤트 위임
+      const viewport = document.getElementById("boardViewport");
+      viewport.addEventListener("click", (e) => {
+        const target = e.target.closest("[data-action]");
+        if (!target) return;
+        const action = target.dataset.action;
+
+        if (action === "add-card") {
+          openCardModal({ sectionId: target.dataset.sectionId });
+        } else if (action === "edit-card") {
+          const card = state.cards.find((c) => c.id === target.dataset.cardId);
+          if (card) openCardModal({ card });
+        } else if (action === "edit-section") {
+          const sec = state.sections.find((s) => s.id === target.dataset.sectionId);
+          if (sec) openSectionModal(sec);
+        } else if (action === "toggle-like") {
+          handleToggleLike(target.dataset.cardId);
+        } else if (action === "zoom-image") {
+          const safe = safeImageSrc(target.dataset.src);
+          if (safe) {
+            document.getElementById("lightboxImg").src = safe;
+            document.getElementById("lightbox").classList.add("open");
+          }
+        }
+      });
+
+      viewport.addEventListener("change", async (e) => {
+        const sel = e.target.closest("[data-action='move-card']");
+        if (!sel) return;
+        const cardId = sel.dataset.cardId;
+        const nextSectionId = sel.value;
+        await handleCardDrop(cardId, nextSectionId, null);
+        showToast("카드를 이동했어요.");
+      });
+
+      // 모달 닫기
+      document.querySelectorAll("[data-close-modal]").forEach((btn) => {
+        btn.addEventListener("click", () => closeModal(btn.dataset.closeModal));
+      });
+      document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
+        backdrop.addEventListener("click", (e) => {
+          if (e.target === backdrop) backdrop.classList.remove("open");
+        });
+      });
+
+      // 라이트박스 닫기
+      document.getElementById("lightbox").addEventListener("click", () => {
+        document.getElementById("lightbox").classList.remove("open");
+        document.getElementById("lightboxImg").src = "";
+      });
+
+      // Esc 키로 모달/라이트박스 닫기
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          document.querySelectorAll(".modal-backdrop.open").forEach((m) => m.classList.remove("open"));
+          document.getElementById("lightbox").classList.remove("open");
+        }
+      });
+
+      // 색상 선택
+      document.querySelectorAll(".color-swatch").forEach((sw) => {
+        sw.addEventListener("click", () => selectColorSwatch(sw.dataset.color));
+      });
+
+      // 이미지 탭 전환
+      document.querySelectorAll(".image-tab").forEach((tab) => {
+        tab.addEventListener("click", () => switchImageTab(tab.dataset.imgTab));
+      });
+
+      // 이미지 파일 선택 & 드래그
+      const dropzone = document.getElementById("uploadDropzone");
+      const fileInput = document.getElementById("cardImageFile");
+      dropzone.addEventListener("click", () => fileInput.click());
+      dropzone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        dropzone.style.borderColor = "var(--accent-yellow)";
+      });
+      dropzone.addEventListener("dragleave", () => {
+        dropzone.style.borderColor = "";
+      });
+      dropzone.addEventListener("drop", async (e) => {
+        e.preventDefault();
+        dropzone.style.borderColor = "";
+        const file = e.dataTransfer.files?.[0];
+        if (file) await handlePickedImage(file);
+      });
+      fileInput.addEventListener("change", async (e) => {
+        const file = e.target.files?.[0];
+        if (file) await handlePickedImage(file);
+      });
+
+      document.getElementById("cardImageUrlInput").addEventListener("input", (e) => {
+        const val = e.target.value.trim();
+        state.pendingImageDataUrl = null;
+        state.pendingImageFile = null;
+        state.pendingImageRemoved = false;
+        setPreviewSrc(val);
+      });
+
+      document.getElementById("removeImageBtn").addEventListener("click", () => {
+        resetImagePreview();
+        state.pendingImageRemoved = true;
+      });
+
+      // Ctrl+Enter로 카드 저장
+      document.getElementById("cardContentInput").addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+          e.preventDefault();
+          document.getElementById("cardForm").requestSubmit();
+        }
+      });
+
+      // 카드 저장
+      document.getElementById("cardForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const saveBtn = document.getElementById("saveCardBtn");
+        const cardId = document.getElementById("cardIdInput").value.trim();
+        const sectionId = document.getElementById("cardSectionSelect").value;
+        const authorName = document.getElementById("cardAuthorInput").value.trim();
+        const title = document.getElementById("cardTitleInput").value.trim();
+        const content = document.getElementById("cardContentInput").value.trim();
+        const urlInput = document.getElementById("cardImageUrlInput").value.trim();
+
+        if (!authorName) {
+          showToast("작성자 닉네임을 입력해 주세요.", true);
+          return;
+        }
+        const material=document.getElementById('material').files[0];
+if (!material&&!state.cards.find(x=>x.id===cardId)?.filename&&!title && !content && !state.pendingImageDataUrl && !urlInput) {
+          const existing = cardId ? state.cards.find((c) => c.id === cardId) : null;
+          if (!existing || !existing.image_url || state.pendingImageRemoved) {
+            showToast("제목, 내용, 이미지 중 하나 이상을 입력해 주세요.", true);
+            return;
+          }
+        }
+
+        // 닉네임 기억
+        state.nickname = authorName;
+        localStorage.setItem(STORAGE_KEYS.nickname, authorName);
+
+        saveBtn.disabled = true;
+        const originalText = saveBtn.textContent;
+        saveBtn.textContent = "저장 중...";
+
+        try {
+          const extra=material?{attachment:await upload(material,material.name.split('.').pop()),filename:material.name}:{};
+let imageUrl;
+          if (state.pendingImageFile && state.pendingImageDataUrl) {
+            imageUrl = await state.adapter.uploadImage(state.boardId, state.pendingImageFile, state.pendingImageDataUrl);
+          } else if (state.activeImageTab === "url" && urlInput) {
+            if (!/^https?:\/\//i.test(urlInput)) {
+              throw new Error("이미지 주소는 http:// 또는 https://로 시작해야 합니다.");
+            }
+            imageUrl = urlInput;
+          } else if (state.pendingImageRemoved) {
+            imageUrl = null;
+          }
+
+          if (cardId) {
+            const updates = {
+              ...extra,section_id: sectionId,
+              author_name: authorName,
+              title,
+              content,
+              color: state.selectedColor,
+            };
+            if (imageUrl !== undefined) updates.image_url = imageUrl;
+            await state.adapter.updateCard(state.boardId, cardId, updates);
+            showToast("카드를 수정했어요.");
+          } else {
+            const existingInSec = state.cards.filter((c) => c.section_id === sectionId);
+            const maxPos = existingInSec.reduce((m, c) => Math.max(m, c.position ?? 0), -1);
+            await state.adapter.createCard({...extra,
+              board_id: state.boardId,
+              section_id: sectionId,
+              title,
+              content,
+              author_name: authorName,
+              author_id: state.clientId,
+              color: state.selectedColor,
+              image_url: imageUrl ?? null,
+              position: maxPos + 1,
+            });
+            showToast("칠판에 카드를 붙였어요!");
+          }
+
+          closeModal("cardModal");
+          await refreshBoard(true);
+        } catch (err) {
+          showToast(err.message || "카드 저장 중 문제가 생겼습니다.", true);
+        } finally {
+          saveBtn.disabled = false;
+          saveBtn.textContent = originalText;
+        }
+      });
+
+      // 카드 삭제
+      document.getElementById("deleteCardBtn").addEventListener("click", async () => {
+        const cardId = document.getElementById("cardIdInput").value.trim();
+        if (!cardId) return;
+        if (!window.confirm("이 카드를 칠판에서 지울까요?")) return;
+        try {
+          await state.adapter.deleteCard(state.boardId, cardId);
+          closeModal("cardModal");
+          await refreshBoard(true);
+          showToast("카드를 삭제했어요.");
+        } catch (err) {
+          showToast(err.message || "카드 삭제에 실패했습니다.", true);
+        }
+      });
+
+      // 섹션 추가 / 수정
+      document.getElementById("sectionForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const sectionId = document.getElementById("sectionIdInput").value.trim();
+        const title = document.getElementById("sectionTitleInput").value.trim();
+        if (!title) return;
+
+        try {
+          if (sectionId) {
+            await state.adapter.updateSection(state.boardId, sectionId, title);
+            showToast("섹션 이름을 바꿨어요.");
+          } else {
+            const maxPos = state.sections.reduce((m, s) => Math.max(m, s.position ?? 0), -1);
+            await state.adapter.createSection(state.boardId, title, maxPos + 1);
+            showToast("새 섹션을 추가했어요.");
+          }
+          closeModal("sectionModal");
+          await refreshBoard(true);
+        } catch (err) {
+          showToast(err.message || "섹션 저장에 실패했습니다.", true);
+        }
+      });
+
+      // 섹션 삭제
+      document.getElementById("deleteSectionBtn").addEventListener("click", async () => {
+        const sectionId = document.getElementById("sectionIdInput").value.trim();
+        if (!sectionId) return;
+        const count = state.cards.filter((c) => c.section_id === sectionId).length;
+        if(count)return showToast('자료를 먼저 다른 섹션으로 옮겨 주세요.',true);const msg='빈 섹션을 삭제할까요?';
+if (!window.confirm(msg)) return;
+
+        try {
+          await state.adapter.deleteSection(state.boardId, sectionId);
+          closeModal("sectionModal");
+          await refreshBoard(true);
+          showToast("섹션을 삭제했어요.");
+        } catch (err) {
+          showToast(err.message || "섹션 삭제에 실패했습니다.", true);
+        }
+      });
+
+      // 보드 이동/생성
+      document.getElementById("boardSwitchForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const raw = document.getElementById("newBoardCodeInput").value.trim();
+        if (!raw) return;
+        await switchBoard(raw);
+      });
+
+      document.getElementById("boardList").addEventListener("click", async (e) => {
+        const btn = e.target.closest("[data-goto-board]");
+        if (!btn) return;
+        await switchBoard(btn.dataset.gotoBoard);
+      });
+
+      document.getElementById("saveBoardTitleBtn").addEventListener("click", async () => {
+        const newTitle = document.getElementById("editBoardTitleInput").value.trim();
+        if (!newTitle) return;
+        try {
+          await state.adapter.updateBoardTitle(state.boardId, newTitle);
+          state.board.title = newTitle;
+          rememberBoard(state.board);
+          renderHeader();
+          showToast("보드 제목을 수정했어요.");
+        } catch (err) {
+          showToast(err.message || "제목 수정에 실패했습니다.", true);
+        }
+      });
+
+      // 닉네임 저장
+      document.getElementById("nicknameForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const nick = document.getElementById("nicknameInput").value.trim();
+        if (!nick) return;
+        state.nickname = nick;
+        localStorage.setItem(STORAGE_KEYS.nickname, nick);
+        renderHeader();
+        closeModal("nicknameModal");
+        showToast(`닉네임을 '${nick}'(으)로 저장했어요.`);
+      });
+
+      // Supabase 설정 저장
+      document.getElementById("setupForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const url = document.getElementById("supabaseUrlInput").value.trim();
+        const anonKey = document.getElementById("supabaseKeyInput").value.trim();
+        if (url && anonKey) {
+          localStorage.setItem(STORAGE_KEYS.sbOverride, JSON.stringify({ url, anonKey }));
+        } else {
+          localStorage.removeItem(STORAGE_KEYS.sbOverride);
+        }
+        window.location.reload();
+      });
+
+      document.getElementById("resetSupabaseBtn").addEventListener("click", () => {
+        localStorage.removeItem(STORAGE_KEYS.sbOverride);
+        window.location.reload();
+      });
+    }
+
+    async function handlePickedImage(file) {
+      try {
+        const { dataUrl, blob } = await compressImageFile(file);
+        state.pendingImageDataUrl = dataUrl;
+        state.pendingImageFile = blob;
+        state.pendingImageRemoved = false;
+        setPreviewSrc(dataUrl);
+      } catch (err) {
+        showToast(err.message || "이미지를 처리하지 못했어요.", true);
+      }
+    }
+
+    /* =====================================================
+       10. 초기화
+    ===================================================== */
+    async function backup(){
+ const btn=document.getElementById("archive");btn.disabled=true;
+ try{
+ if(!window.JSZip)throw Error('백업 도구를 불러오지 못했어요. 새로고침해 주세요.');
+ const {sections,cards,board}=await api("load");
+ const zip=new JSZip(),meta=[];
+ const safe=x=>String(x).replace(/[^가-힣a-zA-Z0-9ぁ-ヿ一-龯._ -]/gu,'_').slice(0,90);
+ for(const [i,s] of sections.entries()){
+ const folder=zip.folder((i+1)+'_'+safe(s.title));
+ for(const [j,c] of cards.filter(c=>c.section_id===s.id).entries()){
+ btn.textContent='저장 중 '+(meta.length+1)+' / '+cards.length;
+ const sub=folder.folder((j+1)+'_'+safe(c.author_name));
+ const record={section:s.title,author:c.author_name,title:c.title,content:c.content,created_at:c.created_at,filename:c.filename};
+ meta.push(record);sub.file('게시글.txt',[s.title,c.author_name,c.created_at,c.title,c.content].join('\n'));
+ if(c.filename&&!c.fileUrl)throw Error(c.filename+' 파일을 찾을 수 없어요.');
+ for(const [url,name] of [[c.image_url,'사진.jpg'],[c.fileUrl,'첨부_'+safe(c.filename)]]){
+ if(!url)continue;
+ const r=await fetch(url);if(!r.ok)throw Error(name+' 다운로드 실패');
+ sub.file(name,await r.blob())
+ }
+ }
+ }
+ zip.file('목록.json',JSON.stringify(meta,null,2));
+ const a=document.createElement('a');a.href=URL.createObjectURL(await zip.generateAsync({type:'blob'}));a.download=safe(board.title)+'_'+new Date().toISOString().slice(0,10)+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+ }catch(e){showToast('백업 중단 · '+e.message,true)}finally{btn.disabled=false;btn.textContent='자료 백업'}
+}
+function gate(msg){
+ document.body.innerHTML='<main style="max-width:460px;margin:16vh auto;padding:32px;color:white;line-height:1.9"><small>CLASS WALL　/　수업 자료실</small><h1>우리 반 담벼락</h1><p>'+escapeHtml(msg)+'</p><button class="btn" onclick="location.reload()">다시 열기</button></main>';
+ document.body.style.visibility='visible'
+}
+async function init(){
+ if(!access)return gate('선생님이 공유한 QR 코드나 초대 링크로 들어와 주세요.');
+ try{
+ state.clientId=localStorage.getItem('wall-device')||crypto.randomUUID();localStorage.setItem('wall-device',state.clientId);
+ state.nickname=localStorage.getItem(STORAGE_KEYS.nickname)||'';
+ state.adapter=new SupabaseAdapter();state.mode='live';
+ const data=await api('load');Object.assign(state,data,{boardId:data.board.id});
+ bindEvents();renderBoard();document.body.style.visibility='visible';
+ document.getElementById('archive').onclick=backup;
+ document.getElementById('reloadWall').onclick=()=>refreshBoard();
+ document.getElementById('closeWall').onclick=async()=>{try{await api('close',null,{closed:!state.board.closed});await refreshBoard()}catch(e){showToast(e.message,true)}};
+ document.getElementById('rotateWall').onclick=async()=>{if(confirm('기존 학생 링크와 QR이 더 이상 작동하지 않아요. 바꿀까요?'))try{await api('rotate');await refreshBoard();openQrModal()}catch(e){showToast(e.message,true)}};
+ state.adapter.subscribe(null,()=>refreshBoard(true));
+ }catch(e){gate(e.message)}
+}
+window.addEventListener('hashchange',()=>location.reload());
+init();
+</script>
+</body>
+</html>
+
